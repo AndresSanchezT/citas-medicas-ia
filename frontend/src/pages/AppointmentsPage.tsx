@@ -6,6 +6,7 @@ import { fetchPatients } from '../api/patients';
 import { fetchDoctors } from '../api/doctors';
 import { fetchSpecialties } from '../api/specialties';
 import { fetchSlots } from '../api/schedules';
+import { AlertaModal } from '../components/AlertaModal';
 import { Modal } from '../components/Modal';
 import { TriageModal } from '../components/TriageModal';
 import { ReagendarModal } from '../components/ReagendarModal';
@@ -15,6 +16,15 @@ import { AppointmentActions, ESTADO_LABEL } from '../components/AppointmentActio
 import { useAppointmentMutations } from '../hooks/useAppointmentMutations';
 import { useAuth } from '../context/AuthContext';
 import * as ui from '../components/ui';
+
+// Fecha local (no UTC): a diferencia de `new Date().toISOString()`, esto no salta al día
+// siguiente cuando ya es de noche en un huso horario detrás de UTC (ej. Perú, UTC-5).
+function hoyISO(): string {
+  const hoy = new Date();
+  const mes = String(hoy.getMonth() + 1).padStart(2, '0');
+  const dia = String(hoy.getDate()).padStart(2, '0');
+  return `${hoy.getFullYear()}-${mes}-${dia}`;
+}
 
 interface NewAppointmentForm {
   patientId: number;
@@ -28,13 +38,14 @@ interface NewAppointmentForm {
 export function AppointmentsPage() {
   const queryClient = useQueryClient();
   const { usuario } = useAuth();
-  // Por defecto se filtra a "Pendiente": es lo que recepción necesita ver primero al
-  // entrar (a quién falta atender), en vez de la lista completa con citas ya resueltas.
-  const [filtroEstado, setFiltroEstado] = useState('PENDIENTE');
+  const [filtroEstado, setFiltroEstado] = useState('');
   const [filtroDoctor, setFiltroDoctor] = useState('');
   const [filtroEspecialidad, setFiltroEspecialidad] = useState('');
-  const [filtroFechaDesde, setFiltroFechaDesde] = useState('');
-  const [filtroFechaHasta, setFiltroFechaHasta] = useState('');
+  // Por defecto se filtra al día de hoy (todas las citas, cualquier estado): es lo que
+  // recepción necesita ver primero al entrar. El filtro de fechas permite navegar a
+  // otros días; "Limpiar filtros" lo deja en blanco para ver todas las fechas.
+  const [filtroFechaDesde, setFiltroFechaDesde] = useState(hoyISO());
+  const [filtroFechaHasta, setFiltroFechaHasta] = useState(hoyISO());
   const [page, setPage] = useState(1);
   const pageSize = 10;
   const [showForm, setShowForm] = useState(false);
@@ -379,6 +390,14 @@ export function AppointmentsPage() {
         <ResultadoPoliticaModal
           appointment={appointmentActions.resultadoPolitica}
           onClose={appointmentActions.limpiarResultadoPolitica}
+        />
+      )}
+
+      {appointmentActions.checkInError && (
+        <AlertaModal
+          titulo="No se puede hacer check-in"
+          mensaje={appointmentActions.checkInError}
+          onClose={appointmentActions.limpiarCheckInError}
         />
       )}
     </div>

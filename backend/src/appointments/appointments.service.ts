@@ -209,6 +209,16 @@ export class AppointmentsService {
     if (appointment.estado !== 'PENDIENTE' && appointment.estado !== 'CONFIRMADA') {
       throw new BadRequestException(`No se puede hacer check-in de una cita en estado ${appointment.estado}`);
     }
+    // El check-in marca la llegada real del paciente, así que solo tiene sentido el día de
+    // la cita — no antes (todavía no llega) ni después (ya se resolvió como no-asistió).
+    const hoy = new Date().toISOString().split('T')[0];
+    const fechaCita = appointment.fecha.toISOString().split('T')[0];
+    if (fechaCita !== hoy) {
+      const [anio, mes, dia] = fechaCita.split('-');
+      throw new BadRequestException(
+        `No se puede hacer check-in porque no es el día indicado. La cita está programada para el ${dia}/${mes}/${anio}.`,
+      );
+    }
     return this.prisma.appointment.update({
       where: { id },
       data: { horaLlegadaReal: new Date(), estado: 'CONFIRMADA' },

@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { cancelAppointment, checkIn, completeAppointment, markNoShow, startConsultation, type Appointment } from '../api/appointments';
+
+function mensajeDeError(error: unknown, fallback: string): string {
+  if (isAxiosError(error) && typeof error.response?.data?.message === 'string') {
+    return error.response.data.message;
+  }
+  return fallback;
+}
 
 export function useAppointmentMutations(invalidateKey: QueryKey) {
   const queryClient = useQueryClient();
@@ -11,7 +19,15 @@ export function useAppointmentMutations(invalidateKey: QueryKey) {
   // window.alert() — toda cita marcada como no-asistida tiene algo que informar.
   const [resultadoPolitica, setResultadoPolitica] = useState<Appointment | null>(null);
 
-  const checkInMutation = useMutation({ mutationFn: checkIn, onSuccess: invalidate });
+  // El check-in solo se permite el día de la cita (ver AppointmentsService.checkIn); ese
+  // rechazo se muestra en una alerta propia en vez de fallar en silencio.
+  const [checkInError, setCheckInError] = useState<string | null>(null);
+
+  const checkInMutation = useMutation({
+    mutationFn: checkIn,
+    onSuccess: invalidate,
+    onError: (error) => setCheckInError(mensajeDeError(error, 'No se pudo hacer el check-in de esta cita.')),
+  });
   const startMutation = useMutation({
     mutationFn: (vars: { id: number; hora?: string }) => startConsultation(vars.id, vars.hora),
     onSuccess: invalidate,
@@ -45,5 +61,7 @@ export function useAppointmentMutations(invalidateKey: QueryKey) {
     onNoShow: (id: number) => noShowMutation.mutate(id),
     resultadoPolitica,
     limpiarResultadoPolitica: () => setResultadoPolitica(null),
+    checkInError,
+    limpiarCheckInError: () => setCheckInError(null),
   };
 }
