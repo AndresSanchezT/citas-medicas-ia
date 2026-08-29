@@ -69,6 +69,14 @@ export class AppointmentsController {
     });
   }
 
+  @Get('estado-counts')
+  @Roles(Role.ADMIN, Role.RECEPCIONISTA, Role.MEDICO)
+  countByEstado(@CurrentUser() user: AuthenticatedUser) {
+    // Mismo criterio que findAll: un médico solo cuenta sus propias citas.
+    const doctorId = user.rol === Role.MEDICO ? (user.doctorId ?? -1) : undefined;
+    return this.appointmentsService.countByEstado(doctorId);
+  }
+
   @Get(':id')
   @Roles(Role.ADMIN, Role.RECEPCIONISTA, Role.MEDICO)
   findOne(@Param('id', ParseIntPipe) id: number) {

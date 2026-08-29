@@ -91,6 +91,11 @@ export async function createAppointment(input: {
   return data;
 }
 
+export async function fetchAppointmentEstadoCounts(): Promise<Partial<Record<AppointmentStatus, number>>> {
+  const { data } = await apiClient.get<Partial<Record<AppointmentStatus, number>>>('/appointments/estado-counts');
+  return data;
+}
+
 export async function checkIn(id: number): Promise<Appointment> {
   const { data } = await apiClient.patch<Appointment>(`/appointments/${id}/check-in`);
   return data;

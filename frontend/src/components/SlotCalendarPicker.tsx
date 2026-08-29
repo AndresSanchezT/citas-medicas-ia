@@ -11,21 +11,37 @@ interface SlotCalendarPickerProps {
 
 const DIAS_CORTOS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 
+// Fecha local (no UTC): a diferencia de `new Date().toISOString()`, esto no salta al día
+// siguiente cuando ya es de noche en un huso horario detrás de UTC (ej. Perú, UTC-5).
+function hoyISO(): string {
+  const hoy = new Date();
+  const mes = String(hoy.getMonth() + 1).padStart(2, '0');
+  const dia = String(hoy.getDate()).padStart(2, '0');
+  return `${hoy.getFullYear()}-${mes}-${dia}`;
+}
+
 // Reemplaza el <select> plano de "Cupo disponible" por un calendario: los días con cupos
 // se ven resaltados, se hace clic en el día y después se elige la hora entre los cupos
 // de ese día. Se calcula todo en el cliente a partir de los slots ya cargados — no pide
 // nada nuevo al backend.
 export function SlotCalendarPicker({ slots, value, onChange }: SlotCalendarPickerProps) {
+  // Ya no se muestran ni se pueden elegir cupos de días anteriores a hoy (aplica igual a
+  // "Nueva cita", "Asignar cupo" y "Reprogramar", que comparten este componente).
+  const slotsFuturos = useMemo(() => {
+    const hoy = hoyISO();
+    return slots.filter((s) => s.fecha.split('T')[0] >= hoy);
+  }, [slots]);
+
   const porFecha = useMemo(() => {
     const map = new Map<string, AppointmentSlot[]>();
-    for (const slot of slots) {
+    for (const slot of slotsFuturos) {
       const fecha = slot.fecha.split('T')[0];
       if (!map.has(fecha)) map.set(fecha, []);
       map.get(fecha)!.push(slot);
     }
     for (const lista of map.values()) lista.sort((a, b) => a.horaInicio.localeCompare(b.horaInicio));
     return map;
-  }, [slots]);
+  }, [slotsFuturos]);
 
   const fechasConCupo = useMemo(
     () => Array.from(porFecha.keys()).sort(),
@@ -39,7 +55,7 @@ export function SlotCalendarPicker({ slots, value, onChange }: SlotCalendarPicke
   // usuario recién abrió — antes pasaba porque onChange() actualiza el estado del padre,
   // ese re-render recalculaba `slots` con una referencia distinta, y el efecto lo tomaba
   // como "cambió de médico" y reiniciaba la selección.
-  const firmaSlots = useMemo(() => slots.map((s) => s.id).sort((a, b) => a - b).join(','), [slots]);
+  const firmaSlots = useMemo(() => slotsFuturos.map((s) => s.id).sort((a, b) => a - b).join(','), [slotsFuturos]);
 
   const [mes, setMes] = useState(() => dayjs(fechasConCupo[0] ?? undefined));
   const [fechaSeleccionada, setFechaSeleccionada] = useState<string | null>(null);

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { createAppointment, fetchAppointments, type Appointment } from '../api/appointments';
+import { createAppointment, fetchAppointmentEstadoCounts, fetchAppointments, type Appointment } from '../api/appointments';
 import { fetchPatients } from '../api/patients';
 import { fetchDoctors } from '../api/doctors';
 import { fetchSpecialties } from '../api/specialties';
@@ -72,6 +72,13 @@ export function AppointmentsPage() {
   const total = appointmentsResponse?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
+  // Conteos para los cuadros de métricas: el total real de cada estado en todo el
+  // sistema, sin importar los filtros de la tabla (fecha, médico, especialidad, página).
+  const { data: estadoCounts = {} } = useQuery({
+    queryKey: ['appointments-estado-counts'],
+    queryFn: fetchAppointmentEstadoCounts,
+  });
+
   // Cualquier cambio de filtro invalida la página actual: siempre se vuelve a la primera.
   function actualizarFiltro(setter: (value: string) => void) {
     return (value: string) => {
@@ -105,6 +112,7 @@ export function AppointmentsPage() {
     mutationFn: createAppointment,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      queryClient.invalidateQueries({ queryKey: ['appointments-estado-counts'] });
       queryClient.invalidateQueries({ queryKey: ['available-slots'] });
       closeForm();
     },
@@ -144,6 +152,20 @@ export function AppointmentsPage() {
         <button style={ui.primaryButton} onClick={openCreate}>
           + Nueva cita
         </button>
+      </div>
+
+      <div style={{ display: 'flex', gap: 12, marginBottom: '1rem', flexWrap: 'wrap' }}>
+        {[
+          { label: 'Pendientes', estado: 'PENDIENTE' as const, color: 'var(--color-warning)' },
+          { label: 'En check-in', estado: 'CONFIRMADA' as const, color: 'var(--color-primary-dark)' },
+          { label: 'Completadas', estado: 'COMPLETADA' as const, color: 'var(--color-good)' },
+          { label: 'Reprogramadas', estado: 'REPROGRAMADA' as const, color: 'var(--color-primary-dark)' },
+        ].map((m) => (
+          <div key={m.estado} style={{ ...ui.card, padding: '0.9rem 1.25rem', flex: '1 1 160px', minWidth: 160 }}>
+            <div style={{ fontSize: 26, fontWeight: 700, color: m.color, lineHeight: 1.2 }}>{estadoCounts[m.estado] ?? 0}</div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>{m.label}</div>
+          </div>
+        ))}
       </div>
 
       <div style={{ display: 'flex', gap: 12, marginBottom: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>

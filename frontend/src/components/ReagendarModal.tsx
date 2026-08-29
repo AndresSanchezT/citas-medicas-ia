@@ -37,6 +37,7 @@ export function ReagendarModal({ appointment, onClose }: ReagendarModalProps) {
     mutationFn: () => rescheduleAppointment(appointment.id, slotId!, motivo || undefined),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      queryClient.invalidateQueries({ queryKey: ['appointments-estado-counts'] });
       queryClient.invalidateQueries({ queryKey: ['available-slots'] });
       onClose();
     },

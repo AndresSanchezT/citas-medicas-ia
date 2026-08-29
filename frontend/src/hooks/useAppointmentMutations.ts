@@ -12,7 +12,12 @@ function mensajeDeError(error: unknown, fallback: string): string {
 
 export function useAppointmentMutations(invalidateKey: QueryKey) {
   const queryClient = useQueryClient();
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: invalidateKey });
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: invalidateKey });
+    // Estas mutaciones cambian el estado de la cita, así que los cuadros de métricas de
+    // Citas (que cuentan por estado, independiente de invalidateKey) también deben refrescar.
+    queryClient.invalidateQueries({ queryKey: ['appointments-estado-counts'] });
+  };
 
   // El resultado de la política (reembolso/pérdida del pago si estaba pagada, o el plazo
   // de reprogramación si no) se muestra en un modal (ResultadoPoliticaModal) en vez de un

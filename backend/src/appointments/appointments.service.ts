@@ -20,6 +20,15 @@ function verificarPropiaCita(appointment: { doctorId: number }, user: Authentica
   }
 }
 
+// El calendario del frontend ya oculta los cupos de días anteriores a hoy, pero esto es
+// la validación real: sin ella, alguien podría agendar/reprogramar a un cupo pasado con
+// una lista de cupos desactualizada en caché o llamando a la API directamente.
+function esFechaPasada(fecha: Date): boolean {
+  const hoy = new Date().toISOString().split('T')[0];
+  const fechaSlot = fecha.toISOString().split('T')[0];
+  return fechaSlot < hoy;
+}
+
 function franjaHorariaFrom(horaInicio: string): string {
   const hour = Number(horaInicio.split(':')[0]);
   return `${hour.toString().padStart(2, '0')}:00-${(hour + 1).toString().padStart(2, '0')}:00`;
@@ -80,6 +89,9 @@ export class AppointmentsService {
     }
     if (slot.doctorId !== dto.doctorId) {
       throw new BadRequestException('El cupo no corresponde al médico indicado');
+    }
+    if (esFechaPasada(slot.fecha)) {
+      throw new BadRequestException('No se puede agendar una cita en una fecha anterior a hoy');
     }
 
     const appointment = await this.prisma.$transaction(async (tx) => {
@@ -173,6 +185,19 @@ export class AppointmentsService {
     ]);
 
     return { data, total, page, pageSize };
+  }
+
+  // Cuenta el total real por estado (no una página ni un rango de fechas) para los
+  // cuadros de métricas de la pantalla de Citas.
+  async countByEstado(doctorId?: number) {
+    const counts = await this.prisma.appointment.groupBy({
+      by: ['estado'],
+      where: doctorId ? { doctorId } : {},
+      _count: { _all: true },
+    });
+    const resultado: Record<string, number> = {};
+    for (const c of counts) resultado[c.estado] = c._count._all;
+    return resultado;
   }
 
   async findOne(id: number) {
@@ -435,6 +460,9 @@ export class AppointmentsService {
     }
     if (newSlot.estado !== 'DISPONIBLE') {
       throw new BadRequestException('El nuevo cupo seleccionado ya no está disponible');
+    }
+    if (esFechaPasada(newSlot.fecha)) {
+      throw new BadRequestException('No se puede reprogramar a una fecha anterior a hoy');
     }
 
     const nuevaCita = await this.prisma.$transaction(async (tx) => {
