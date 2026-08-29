@@ -24,14 +24,15 @@ export function useAppointmentMutations(invalidateKey: QueryKey) {
   // window.alert() — toda cita marcada como no-asistida tiene algo que informar.
   const [resultadoPolitica, setResultadoPolitica] = useState<Appointment | null>(null);
 
-  // El check-in solo se permite el día de la cita (ver AppointmentsService.checkIn); ese
-  // rechazo se muestra en una alerta propia en vez de fallar en silencio.
-  const [checkInError, setCheckInError] = useState<string | null>(null);
+  // El check-in solo se permite el día de la cita, y el no-asistió solo desde la fecha y
+  // hora programadas en adelante (ver AppointmentsService.checkIn/markNoShow); ese rechazo
+  // se muestra en una alerta propia en vez de fallar en silencio.
+  const [accionError, setAccionError] = useState<string | null>(null);
 
   const checkInMutation = useMutation({
     mutationFn: checkIn,
     onSuccess: invalidate,
-    onError: (error) => setCheckInError(mensajeDeError(error, 'No se pudo hacer el check-in de esta cita.')),
+    onError: (error) => setAccionError(mensajeDeError(error, 'No se pudo hacer el check-in de esta cita.')),
   });
   const startMutation = useMutation({
     mutationFn: (vars: { id: number; hora?: string }) => startConsultation(vars.id, vars.hora),
@@ -48,6 +49,7 @@ export function useAppointmentMutations(invalidateKey: QueryKey) {
       invalidate();
       setResultadoPolitica(appointment);
     },
+    onError: (error) => setAccionError(mensajeDeError(error, 'No se pudo marcar la cita como no-asistida.')),
   });
 
   const busy =
@@ -66,7 +68,7 @@ export function useAppointmentMutations(invalidateKey: QueryKey) {
     onNoShow: (id: number) => noShowMutation.mutate(id),
     resultadoPolitica,
     limpiarResultadoPolitica: () => setResultadoPolitica(null),
-    checkInError,
-    limpiarCheckInError: () => setCheckInError(null),
+    accionError,
+    limpiarAccionError: () => setAccionError(null),
   };
 }

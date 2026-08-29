@@ -383,6 +383,18 @@ export class AppointmentsService {
     if (appointment.estado !== 'PENDIENTE' && appointment.estado !== 'CONFIRMADA') {
       throw new BadRequestException(`No se puede marcar como no-asistió una cita en estado ${appointment.estado}`);
     }
+    // Solo tiene sentido declarar la inasistencia desde la fecha y hora programadas de la
+    // cita en adelante — antes de eso el paciente todavía tiene tiempo de llegar.
+    const ahora = new Date();
+    const hoy = ahora.toISOString().split('T')[0];
+    const fechaCita = appointment.fecha.toISOString().split('T')[0];
+    const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
+    if (fechaCita !== hoy || horaActual < appointment.horaInicio) {
+      const [anio, mes, dia] = fechaCita.split('-');
+      throw new BadRequestException(
+        `No se puede marcar como no-asistió antes de la fecha y hora programadas de la cita: ${dia}/${mes}/${anio} ${appointment.horaInicio}.`,
+      );
+    }
 
     const politica = this.resolverPoliticaFalla(appointment);
 

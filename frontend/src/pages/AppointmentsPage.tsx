@@ -415,11 +415,11 @@ export function AppointmentsPage() {
         />
       )}
 
-      {appointmentActions.checkInError && (
+      {appointmentActions.accionError && (
         <AlertaModal
-          titulo="No se puede hacer check-in"
-          mensaje={appointmentActions.checkInError}
-          onClose={appointmentActions.limpiarCheckInError}
+          titulo="Acción no permitida"
+          mensaje={appointmentActions.accionError}
+          onClose={appointmentActions.limpiarAccionError}
         />
       )}
     </div>
