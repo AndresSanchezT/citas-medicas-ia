@@ -20,13 +20,32 @@ function verificarPropiaCita(appointment: { doctorId: number }, user: Authentica
   }
 }
 
-// El calendario del frontend ya oculta los cupos de días anteriores a hoy, pero esto es
-// la validación real: sin ella, alguien podría agendar/reprogramar a un cupo pasado con
-// una lista de cupos desactualizada en caché o llamando a la API directamente.
-function esFechaPasada(fecha: Date): boolean {
-  const hoy = new Date().toISOString().split('T')[0];
+// Fecha local (no UTC) del servidor: `new Date().toISOString()` se adelanta al día
+// siguiente apenas cae la noche en un huso horario detrás de UTC (ej. Perú, UTC-5, ya está
+// en el día siguiente en UTC desde las 19:00 hora local) — eso hacía que, pasadas las 7pm,
+// el sistema creyera que "hoy" ya era mañana y rechazara cupos de hoy que en realidad
+// seguían siendo válidos.
+function hoyISOLocal(): string {
+  const hoy = new Date();
+  const mes = String(hoy.getMonth() + 1).padStart(2, '0');
+  const dia = String(hoy.getDate()).padStart(2, '0');
+  return `${hoy.getFullYear()}-${mes}-${dia}`;
+}
+
+// El calendario del frontend ya oculta los cupos de días anteriores a hoy (y los de hoy
+// cuya hora ya pasó), pero esto es la validación real: sin ella, alguien podría
+// agendar/reprogramar a un cupo pasado con una lista de cupos desactualizada en caché o
+// llamando a la API directamente.
+function esCupoPasado(fecha: Date, horaInicio: string): boolean {
+  const hoy = hoyISOLocal();
+  // `fecha` es @db.Date: Prisma la devuelve como medianoche UTC, así que toISOString()
+  // recupera el día calendario tal cual se guardó, sin desfase (no tiene componente de hora
+  // que se mueva con el huso horario) — el desfase solo aparecía al calcular "hoy".
   const fechaSlot = fecha.toISOString().split('T')[0];
-  return fechaSlot < hoy;
+  if (fechaSlot !== hoy) return fechaSlot < hoy;
+  const ahora = new Date();
+  const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
+  return horaInicio < horaActual;
 }
 
 function franjaHorariaFrom(horaInicio: string): string {
@@ -90,8 +109,8 @@ export class AppointmentsService {
     if (slot.doctorId !== dto.doctorId) {
       throw new BadRequestException('El cupo no corresponde al médico indicado');
     }
-    if (esFechaPasada(slot.fecha)) {
-      throw new BadRequestException('No se puede agendar una cita en una fecha anterior a hoy');
+    if (esCupoPasado(slot.fecha, slot.horaInicio)) {
+      throw new BadRequestException('No se puede agendar una cita en una fecha u hora que ya pasó');
     }
 
     const appointment = await this.prisma.$transaction(async (tx) => {
@@ -236,7 +255,7 @@ export class AppointmentsService {
     }
     // El check-in marca la llegada real del paciente, así que solo tiene sentido el día de
     // la cita — no antes (todavía no llega) ni después (ya se resolvió como no-asistió).
-    const hoy = new Date().toISOString().split('T')[0];
+    const hoy = hoyISOLocal();
     const fechaCita = appointment.fecha.toISOString().split('T')[0];
     if (fechaCita !== hoy) {
       const [anio, mes, dia] = fechaCita.split('-');
@@ -380,13 +399,15 @@ export class AppointmentsService {
   async markNoShow(id: number, user: AuthenticatedUser) {
     const appointment = await this.findOne(id);
     verificarPropiaCita(appointment, user);
-    if (appointment.estado !== 'PENDIENTE' && appointment.estado !== 'CONFIRMADA') {
+    // Una vez que se hizo check-in (CONFIRMADA) el paciente ya llegó, así que "no-asistió"
+    // deja de tener sentido — solo aplica mientras sigue PENDIENTE de check-in.
+    if (appointment.estado !== 'PENDIENTE') {
       throw new BadRequestException(`No se puede marcar como no-asistió una cita en estado ${appointment.estado}`);
     }
     // Solo tiene sentido declarar la inasistencia desde la fecha y hora programadas de la
     // cita en adelante — antes de eso el paciente todavía tiene tiempo de llegar.
     const ahora = new Date();
-    const hoy = ahora.toISOString().split('T')[0];
+    const hoy = hoyISOLocal();
     const fechaCita = appointment.fecha.toISOString().split('T')[0];
     const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
     if (fechaCita !== hoy || horaActual < appointment.horaInicio) {
@@ -473,8 +494,8 @@ export class AppointmentsService {
     if (newSlot.estado !== 'DISPONIBLE') {
       throw new BadRequestException('El nuevo cupo seleccionado ya no está disponible');
     }
-    if (esFechaPasada(newSlot.fecha)) {
-      throw new BadRequestException('No se puede reprogramar a una fecha anterior a hoy');
+    if (esCupoPasado(newSlot.fecha, newSlot.horaInicio)) {
+      throw new BadRequestException('No se puede reprogramar a una fecha u hora que ya pasó');
     }
 
     const nuevaCita = await this.prisma.$transaction(async (tx) => {

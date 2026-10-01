@@ -20,16 +20,29 @@ function hoyISO(): string {
   return `${hoy.getFullYear()}-${mes}-${dia}`;
 }
 
+// Hora local en formato "HH:MM", igual que `horaInicio` de los cupos, para poder
+// compararlas directamente como strings.
+function horaActualHHMM(): string {
+  const ahora = new Date();
+  return `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
+}
+
 // Reemplaza el <select> plano de "Cupo disponible" por un calendario: los días con cupos
 // se ven resaltados, se hace clic en el día y después se elige la hora entre los cupos
 // de ese día. Se calcula todo en el cliente a partir de los slots ya cargados — no pide
 // nada nuevo al backend.
 export function SlotCalendarPicker({ slots, value, onChange }: SlotCalendarPickerProps) {
-  // Ya no se muestran ni se pueden elegir cupos de días anteriores a hoy (aplica igual a
-  // "Nueva cita", "Asignar cupo" y "Reprogramar", que comparten este componente).
+  // Ya no se muestran ni se pueden elegir cupos de días anteriores a hoy, ni cupos de hoy
+  // cuya hora ya pasó (aplica igual a "Nueva cita", "Asignar cupo" y "Reprogramar", que
+  // comparten este componente).
   const slotsFuturos = useMemo(() => {
     const hoy = hoyISO();
-    return slots.filter((s) => s.fecha.split('T')[0] >= hoy);
+    const horaActual = horaActualHHMM();
+    return slots.filter((s) => {
+      const fecha = s.fecha.split('T')[0];
+      if (fecha !== hoy) return fecha > hoy;
+      return s.horaInicio >= horaActual;
+    });
   }, [slots]);
 
   const porFecha = useMemo(() => {

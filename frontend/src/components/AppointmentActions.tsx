@@ -40,6 +40,26 @@ function puedeRecuperar(appointment: Appointment): boolean {
   );
 }
 
+// Fecha local (no UTC) del navegador: evita que el desfase de huso horario (ej. Perú,
+// UTC-5) haga pensar que ya es "mañana" apenas cae la noche.
+function hoyISO(): string {
+  const hoy = new Date();
+  const mes = String(hoy.getMonth() + 1).padStart(2, '0');
+  const dia = String(hoy.getDate()).padStart(2, '0');
+  return `${hoy.getFullYear()}-${mes}-${dia}`;
+}
+
+// El botón "No-asistió" solo tiene sentido desde la fecha y hora programadas de la cita
+// en adelante — antes de eso el paciente todavía tiene tiempo de llegar, y ni siquiera
+// debería poder intentarse (mismo criterio que AppointmentsService.markNoShow).
+function puedeMarcarNoAsistio(appointment: Appointment): boolean {
+  const fechaCita = appointment.fecha.split('T')[0];
+  if (fechaCita !== hoyISO()) return false;
+  const ahora = new Date();
+  const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
+  return horaActual >= appointment.horaInicio;
+}
+
 interface AppointmentActionsProps {
   appointment: Appointment;
   rol: Usuario['rol'];
@@ -116,7 +136,8 @@ export function AppointmentActions({
       <>
         {puedeRecepcionar && btn('Check-in', () => onCheckIn(appointment.id))}
         {puedeRecepcionar && onReschedule && btn('Derivar', () => onReschedule(appointment), 'var(--color-primary)')}
-        {puedeCancelarONoShow && btn('No-asistió', () => setConfirmacionPendiente('no-asistio'), 'var(--color-critical)')}
+        {puedeCancelarONoShow && puedeMarcarNoAsistio(appointment) &&
+          btn('No-asistió', () => setConfirmacionPendiente('no-asistio'), 'var(--color-critical)')}
         {puedeCancelarONoShow && btn('Cancelar', () => setConfirmacionPendiente('cancelar'), 'var(--text-muted)')}
         {puedeRecepcionar && btn('Editar pago', () => setEditandoPago(true), 'var(--color-neutral)')}
         {confirmacionModal}
@@ -131,7 +152,6 @@ export function AppointmentActions({
           btn(appointment.triage ? 'Editar triaje' : 'Triaje', () => onTriage(appointment), 'var(--color-violet)')}
         {puedeRecepcionar && onReschedule && btn('Derivar', () => onReschedule(appointment), 'var(--color-primary)')}
         {puedeAtender && btn('Iniciar consulta', () => setHoraPendiente('start'))}
-        {puedeCancelarONoShow && btn('No-asistió', () => setConfirmacionPendiente('no-asistio'), 'var(--color-critical)')}
         {puedeCancelarONoShow && btn('Cancelar', () => setConfirmacionPendiente('cancelar'), 'var(--text-muted)')}
         {puedeRecepcionar && btn('Editar pago', () => setEditandoPago(true), 'var(--color-neutral)')}
         {horaPendiente === 'start' && (
