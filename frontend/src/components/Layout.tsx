@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { NotificationBell } from './NotificationBell';
 import type { Usuario } from '../api/auth';
 
 interface MenuItem {
@@ -132,6 +133,7 @@ export function Layout() {
             gap: '0.9rem',
           }}
         >
+          <NotificationBell />
           <div style={{
             width: 32, height: 32, borderRadius: '50%', background: 'var(--color-primary-tint)',
             color: 'var(--color-primary-dark)', display: 'flex', alignItems: 'center', justifyContent: 'center',
