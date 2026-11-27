@@ -15,15 +15,27 @@ export class EmailService {
         auth: process.env.SMTP_USER
           ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
           : undefined,
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 15000,
       });
     } else {
-      this.logger.warn('SMTP_HOST no configurado: los correos solo se registrarán en el log (modo desarrollo).');
+      this.logger.warn(
+        'SMTP_HOST no configurado: los correos solo se registrarán en el log (modo desarrollo).',
+      );
     }
   }
 
-  async send(to: string, subject: string, text: string): Promise<void> {
+  async send(
+    to: string,
+    subject: string,
+    text: string,
+    html?: string,
+  ): Promise<void> {
     if (!this.transporter) {
-      this.logger.log(`[correo simulado] Para: ${to} | Asunto: ${subject} | ${text}`);
+      this.logger.log(
+        `[correo simulado] Para: ${to} | Asunto: ${subject} | ${text}`,
+      );
       return;
     }
 
@@ -33,9 +45,12 @@ export class EmailService {
         to,
         subject,
         text,
+        ...(html ? { html } : {}),
       });
     } catch (error) {
-      this.logger.error(`Error al enviar correo a ${to}: ${(error as Error).message}`);
+      this.logger.error(
+        `Error al enviar correo a ${to}: ${(error as Error).message}`,
+      );
     }
   }
 }

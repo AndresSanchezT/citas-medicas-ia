@@ -1,9 +1,16 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Role } from '../../generated/prisma/enums';
 import type { AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { EmailService } from '../common/email.service';
+import { citaConfirmadaHtml } from '../common/email-templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { CompleteAppointmentDto } from './dto/complete-appointment.dto';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
@@ -14,7 +21,10 @@ import { UpdatePagoDto } from './dto/update-pago.dto';
 
 // Un médico solo puede cancelar o marcar no-asistió en sus propias citas; los demás
 // roles (ADMIN, RECEPCIONISTA) gestionan la agenda de cualquier médico.
-function verificarPropiaCita(appointment: { doctorId: number }, user: AuthenticatedUser) {
+function verificarPropiaCita(
+  appointment: { doctorId: number },
+  user: AuthenticatedUser,
+) {
   if (user.rol === Role.MEDICO && appointment.doctorId !== user.doctorId) {
     throw new ForbiddenException('Solo puedes gestionar tus propias citas');
   }
@@ -99,18 +109,26 @@ export class AppointmentsService {
   ) {}
 
   async create(dto: CreateAppointmentDto) {
-    const slot = await this.prisma.appointmentSlot.findUnique({ where: { id: dto.slotId } });
+    const slot = await this.prisma.appointmentSlot.findUnique({
+      where: { id: dto.slotId },
+    });
     if (!slot) {
       throw new NotFoundException(`Cupo ${dto.slotId} no encontrado`);
     }
     if (slot.estado !== 'DISPONIBLE') {
-      throw new BadRequestException('El cupo seleccionado ya no está disponible');
+      throw new BadRequestException(
+        'El cupo seleccionado ya no está disponible',
+      );
     }
     if (slot.doctorId !== dto.doctorId) {
-      throw new BadRequestException('El cupo no corresponde al médico indicado');
+      throw new BadRequestException(
+        'El cupo no corresponde al médico indicado',
+      );
     }
     if (esCupoPasado(slot.fecha, slot.horaInicio)) {
-      throw new BadRequestException('No se puede agendar una cita en una fecha u hora que ya pasó');
+      throw new BadRequestException(
+        'No se puede agendar una cita en una fecha u hora que ya pasó',
+      );
     }
 
     const appointment = await this.prisma.$transaction(async (tx) => {
@@ -129,13 +147,19 @@ export class AppointmentsService {
           monto: dto.pagado ? dto.monto : undefined,
         },
       });
-      await tx.appointmentSlot.update({ where: { id: slot.id }, data: { estado: 'RESERVADO' } });
+      await tx.appointmentSlot.update({
+        where: { id: slot.id },
+        data: { estado: 'RESERVADO' },
+      });
       return created;
     });
 
     const [patient, doctor] = await Promise.all([
       this.prisma.patient.findUnique({ where: { id: dto.patientId } }),
-      this.prisma.doctor.findUnique({ where: { id: dto.doctorId } }),
+      this.prisma.doctor.findUnique({
+        where: { id: dto.doctorId },
+        include: { specialty: true },
+      }),
     ]);
     if (patient?.email && doctor) {
       const fecha = appointment.fecha.toISOString().split('T')[0];
@@ -146,6 +170,18 @@ export class AppointmentsService {
           `${dto.motivoConsulta ? `Motivo: ${dto.motivoConsulta}. ` : ''}Si necesitas cancelarla o reprogramarla, comunícate con recepción. ` +
           'Importante: si faltas o cancelas esta cita, tienes un máximo de 24 horas desde ese momento para reprogramarla sin perder tu pago; ' +
           'pasado ese plazo (o si vuelve a ocurrir una segunda vez), el pago ya no se puede recuperar.',
+        citaConfirmadaHtml({
+          paciente: patient.nombres,
+          medico: `${doctor.nombres} ${doctor.apellidos}`,
+          especialidad: doctor.specialty.nombre,
+          fecha,
+          hora: appointment.horaInicio,
+          motivo: dto.motivoConsulta,
+          monto:
+            appointment.pagado && appointment.monto != null
+              ? Number(appointment.monto)
+              : null,
+        }),
       );
     }
 
@@ -168,8 +204,12 @@ export class AppointmentsService {
       : filters.fechaDesde || filters.fechaHasta
         ? {
             fecha: {
-              ...(filters.fechaDesde ? { gte: new Date(filters.fechaDesde) } : {}),
-              ...(filters.fechaHasta ? { lte: new Date(filters.fechaHasta) } : {}),
+              ...(filters.fechaDesde
+                ? { gte: new Date(filters.fechaDesde) }
+                : {}),
+              ...(filters.fechaHasta
+                ? { lte: new Date(filters.fechaHasta) }
+                : {}),
             },
           }
         : {};
@@ -177,7 +217,9 @@ export class AppointmentsService {
     const where = {
       ...(filters.doctorId ? { doctorId: filters.doctorId } : {}),
       ...(filters.patientId ? { patientId: filters.patientId } : {}),
-      ...(filters.specialtyId ? { doctor: { specialtyId: filters.specialtyId } } : {}),
+      ...(filters.specialtyId
+        ? { doctor: { specialtyId: filters.specialtyId } }
+        : {}),
       ...fechaFiltro,
       ...(filters.estado ? { estado: filters.estado as any } : {}),
     };
@@ -185,7 +227,8 @@ export class AppointmentsService {
     // pageSize por defecto alto: las pantallas que no paginan (Mi agenda del día,
     // historial de un paciente) siguen trayendo todo en una sola página.
     const page = filters.page && filters.page > 0 ? filters.page : 1;
-    const pageSize = filters.pageSize && filters.pageSize > 0 ? filters.pageSize : 1000;
+    const pageSize =
+      filters.pageSize && filters.pageSize > 0 ? filters.pageSize : 1000;
 
     const [data, total] = await this.prisma.$transaction([
       this.prisma.appointment.findMany({
@@ -222,7 +265,11 @@ export class AppointmentsService {
   async findOne(id: number) {
     const appointment = await this.prisma.appointment.findUnique({
       where: { id },
-      include: { patient: true, doctor: { include: { specialty: true } }, triage: true },
+      include: {
+        patient: true,
+        doctor: { include: { specialty: true } },
+        triage: true,
+      },
     });
     if (!appointment) {
       throw new NotFoundException(`Cita ${id} no encontrada`);
@@ -236,8 +283,12 @@ export class AppointmentsService {
   // rompería esa resolución.
   async actualizarPago(id: number, dto: UpdatePagoDto) {
     const appointment = await this.findOne(id);
-    if (['CANCELADA', 'NO_ASISTIO', 'REPROGRAMADA'].includes(appointment.estado)) {
-      throw new BadRequestException(`No se puede modificar el pago de una cita en estado ${appointment.estado}`);
+    if (
+      ['CANCELADA', 'NO_ASISTIO', 'REPROGRAMADA'].includes(appointment.estado)
+    ) {
+      throw new BadRequestException(
+        `No se puede modificar el pago de una cita en estado ${appointment.estado}`,
+      );
     }
     return this.prisma.appointment.update({
       where: { id },
@@ -250,8 +301,13 @@ export class AppointmentsService {
 
   async checkIn(id: number) {
     const appointment = await this.findOne(id);
-    if (appointment.estado !== 'PENDIENTE' && appointment.estado !== 'CONFIRMADA') {
-      throw new BadRequestException(`No se puede hacer check-in de una cita en estado ${appointment.estado}`);
+    if (
+      appointment.estado !== 'PENDIENTE' &&
+      appointment.estado !== 'CONFIRMADA'
+    ) {
+      throw new BadRequestException(
+        `No se puede hacer check-in de una cita en estado ${appointment.estado}`,
+      );
     }
     // El check-in marca la llegada real del paciente, así que solo tiene sentido el día de
     // la cita — no antes (todavía no llega) ni después (ya se resolvió como no-asistió).
@@ -269,41 +325,61 @@ export class AppointmentsService {
     });
   }
 
-  async startConsultation(id: number, dto: StartConsultationDto = {}, user: AuthenticatedUser) {
+  async startConsultation(
+    id: number,
+    dto: StartConsultationDto = {},
+    user: AuthenticatedUser,
+  ) {
     const appointment = await this.findOne(id);
     verificarPropiaCita(appointment, user);
     if (!appointment.horaLlegadaReal) {
       throw new BadRequestException('El paciente aún no ha hecho check-in');
     }
     if (appointment.estado !== 'CONFIRMADA') {
-      throw new BadRequestException(`No se puede iniciar la consulta desde el estado ${appointment.estado}`);
+      throw new BadRequestException(
+        `No se puede iniciar la consulta desde el estado ${appointment.estado}`,
+      );
     }
     // El médico puede asignar la hora real de inicio (ej. si empezó a atender unos
     // minutos antes/después de tocar el botón); si no la manda, se usa la hora actual.
-    const horaAtencionInicioReal = dto.horaAtencionInicioReal ? new Date(dto.horaAtencionInicioReal) : new Date();
+    const horaAtencionInicioReal = dto.horaAtencionInicioReal
+      ? new Date(dto.horaAtencionInicioReal)
+      : new Date();
     return this.prisma.appointment.update({
       where: { id },
       data: { horaAtencionInicioReal, estado: 'EN_CURSO' },
     });
   }
 
-  async complete(id: number, dto: CompleteAppointmentDto = {}, user: AuthenticatedUser) {
+  async complete(
+    id: number,
+    dto: CompleteAppointmentDto = {},
+    user: AuthenticatedUser,
+  ) {
     const appointment = await this.findOne(id);
     verificarPropiaCita(appointment, user);
     if (appointment.estado !== 'EN_CURSO') {
-      throw new BadRequestException(`No se puede completar una cita en estado ${appointment.estado}`);
+      throw new BadRequestException(
+        `No se puede completar una cita en estado ${appointment.estado}`,
+      );
     }
     if (!appointment.horaLlegadaReal || !appointment.horaAtencionInicioReal) {
-      throw new BadRequestException('Faltan los tiempos reales de llegada o inicio de atención');
+      throw new BadRequestException(
+        'Faltan los tiempos reales de llegada o inicio de atención',
+      );
     }
 
     // El médico puede asignar la hora real de fin de la consulta; si no la manda, se usa
     // la hora actual (comportamiento anterior).
-    const horaAtencionFinReal = dto.horaAtencionFinReal ? new Date(dto.horaAtencionFinReal) : new Date();
+    const horaAtencionFinReal = dto.horaAtencionFinReal
+      ? new Date(dto.horaAtencionFinReal)
+      : new Date();
     const tiempoEsperaMinutosReal = Math.max(
       0,
       Math.round(
-        (appointment.horaAtencionInicioReal.getTime() - appointment.horaLlegadaReal.getTime()) / 60000,
+        (appointment.horaAtencionInicioReal.getTime() -
+          appointment.horaLlegadaReal.getTime()) /
+          60000,
       ),
     );
 
@@ -337,16 +413,23 @@ export class AppointmentsService {
   // reschedule()); si está pagada, además el pago queda a salvo (reembolso). Si ya la había
   // usado (segunda falla, o el plazo anterior venció), ya no hay más ventana; si estaba
   // pagada, ahí sí se pierde el pago (en una no pagada no hay nada que perder).
-  private resolverPoliticaFalla(appointment: { pagado: boolean; reprogramacionGratuitaUsada: boolean }) {
+  private resolverPoliticaFalla(appointment: {
+    pagado: boolean;
+    reprogramacionGratuitaUsada: boolean;
+  }) {
     if (appointment.reprogramacionGratuitaUsada) {
       return {
-        reembolso: appointment.pagado ? ('PERDIDO' as const) : ('NO_APLICA' as const),
+        reembolso: appointment.pagado
+          ? ('PERDIDO' as const)
+          : ('NO_APLICA' as const),
         reprogramacionGratuitaUsada: true,
         plazoReprogramacionHasta: null as Date | null,
       };
     }
     return {
-      reembolso: appointment.pagado ? ('REEMBOLSADO' as const) : ('NO_APLICA' as const),
+      reembolso: appointment.pagado
+        ? ('REEMBOLSADO' as const)
+        : ('NO_APLICA' as const),
       reprogramacionGratuitaUsada: true,
       plazoReprogramacionHasta: new Date(Date.now() + 24 * 60 * 60 * 1000),
     };
@@ -355,8 +438,14 @@ export class AppointmentsService {
   async cancel(id: number, user: AuthenticatedUser) {
     const appointment = await this.findOne(id);
     verificarPropiaCita(appointment, user);
-    if (appointment.estado === 'COMPLETADA' || appointment.estado === 'CANCELADA' || appointment.estado === 'REPROGRAMADA') {
-      throw new BadRequestException(`No se puede cancelar una cita en estado ${appointment.estado}`);
+    if (
+      appointment.estado === 'COMPLETADA' ||
+      appointment.estado === 'CANCELADA' ||
+      appointment.estado === 'REPROGRAMADA'
+    ) {
+      throw new BadRequestException(
+        `No se puede cancelar una cita en estado ${appointment.estado}`,
+      );
     }
 
     const politica = this.resolverPoliticaFalla(appointment);
@@ -367,7 +456,10 @@ export class AppointmentsService {
         data: { estado: 'CANCELADA', ...politica },
       });
       if (appointment.slotId) {
-        await tx.appointmentSlot.update({ where: { id: appointment.slotId }, data: { estado: 'DISPONIBLE' } });
+        await tx.appointmentSlot.update({
+          where: { id: appointment.slotId },
+          data: { estado: 'DISPONIBLE' },
+        });
       }
       return result;
     });
@@ -402,7 +494,9 @@ export class AppointmentsService {
     // Una vez que se hizo check-in (CONFIRMADA) el paciente ya llegó, así que "no-asistió"
     // deja de tener sentido — solo aplica mientras sigue PENDIENTE de check-in.
     if (appointment.estado !== 'PENDIENTE') {
-      throw new BadRequestException(`No se puede marcar como no-asistió una cita en estado ${appointment.estado}`);
+      throw new BadRequestException(
+        `No se puede marcar como no-asistió una cita en estado ${appointment.estado}`,
+      );
     }
     // Solo tiene sentido declarar la inasistencia desde la fecha y hora programadas de la
     // cita en adelante — antes de eso el paciente todavía tiene tiempo de llegar.
@@ -420,9 +514,15 @@ export class AppointmentsService {
     const politica = this.resolverPoliticaFalla(appointment);
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const result = await tx.appointment.update({ where: { id }, data: { estado: 'NO_ASISTIO', ...politica } });
+      const result = await tx.appointment.update({
+        where: { id },
+        data: { estado: 'NO_ASISTIO', ...politica },
+      });
       if (appointment.slotId) {
-        await tx.appointmentSlot.update({ where: { id: appointment.slotId }, data: { estado: 'DISPONIBLE' } });
+        await tx.appointmentSlot.update({
+          where: { id: appointment.slotId },
+          data: { estado: 'DISPONIBLE' },
+        });
       }
       return result;
     });
@@ -458,7 +558,8 @@ export class AppointmentsService {
     plazoReprogramacionHasta: Date | null;
   }): boolean {
     return (
-      (appointment.estado === 'CANCELADA' || appointment.estado === 'NO_ASISTIO') &&
+      (appointment.estado === 'CANCELADA' ||
+        appointment.estado === 'NO_ASISTIO') &&
       appointment.plazoReprogramacionHasta != null &&
       appointment.plazoReprogramacionHasta.getTime() >= Date.now()
     );
@@ -471,31 +572,48 @@ export class AppointmentsService {
   //    administrativo (ej. el médico no va a estar disponible) y no consume la política.
   //  - De recuperación: la cita ya está Cancelada/No-asistió y el paciente todavía tiene
   //    su ventana de 24h vigente (ver resolverPoliticaFalla en cancel/markNoShow).
-  async reschedule(id: number, dto: RescheduleAppointmentDto, user: AuthenticatedUser) {
+  async reschedule(
+    id: number,
+    dto: RescheduleAppointmentDto,
+    user: AuthenticatedUser,
+  ) {
     const appointment = await this.findOne(id);
-    const esProactiva = appointment.estado === 'PENDIENTE' || appointment.estado === 'CONFIRMADA';
-    const esRecuperacion = !esProactiva && this.tieneDerechoARecuperar(appointment);
+    const esProactiva =
+      appointment.estado === 'PENDIENTE' || appointment.estado === 'CONFIRMADA';
+    const esRecuperacion =
+      !esProactiva && this.tieneDerechoARecuperar(appointment);
 
     if (!esProactiva && !esRecuperacion) {
-      if (appointment.estado === 'CANCELADA' || appointment.estado === 'NO_ASISTIO') {
+      if (
+        appointment.estado === 'CANCELADA' ||
+        appointment.estado === 'NO_ASISTIO'
+      ) {
         throw new BadRequestException(
           appointment.reembolso === 'PERDIDO'
             ? 'Esta cita ya no tiene derecho a reprogramación: se perdió esa oportunidad.'
             : 'Esta cita ya no se puede reprogramar: ya se usó la única oportunidad, o el plazo de 24 horas venció.',
         );
       }
-      throw new BadRequestException(`No se puede reagendar una cita en estado ${appointment.estado}`);
+      throw new BadRequestException(
+        `No se puede reagendar una cita en estado ${appointment.estado}`,
+      );
     }
 
-    const newSlot = await this.prisma.appointmentSlot.findUnique({ where: { id: dto.newSlotId } });
+    const newSlot = await this.prisma.appointmentSlot.findUnique({
+      where: { id: dto.newSlotId },
+    });
     if (!newSlot) {
       throw new NotFoundException(`Cupo ${dto.newSlotId} no encontrado`);
     }
     if (newSlot.estado !== 'DISPONIBLE') {
-      throw new BadRequestException('El nuevo cupo seleccionado ya no está disponible');
+      throw new BadRequestException(
+        'El nuevo cupo seleccionado ya no está disponible',
+      );
     }
     if (esCupoPasado(newSlot.fecha, newSlot.horaInicio)) {
-      throw new BadRequestException('No se puede reprogramar a una fecha u hora que ya pasó');
+      throw new BadRequestException(
+        'No se puede reprogramar a una fecha u hora que ya pasó',
+      );
     }
 
     const nuevaCita = await this.prisma.$transaction(async (tx) => {
@@ -503,21 +621,33 @@ export class AppointmentsService {
         // 1) Liberación inmediata: solo aplica acá — en la recuperación el cupo original
         //    ya se liberó cuando se canceló/faltó, y la cita ya quedó en estado terminal.
         if (appointment.slotId) {
-          await tx.appointmentSlot.update({ where: { id: appointment.slotId }, data: { estado: 'DISPONIBLE' } });
+          await tx.appointmentSlot.update({
+            where: { id: appointment.slotId },
+            data: { estado: 'DISPONIBLE' },
+          });
         }
         // REPROGRAMADA (no CANCELADA): la cita no se canceló por sí sola, se movió a otro
         // horario/médico — dejarla como "Cancelada" confundía en la tabla de Citas.
-        await tx.appointment.update({ where: { id }, data: { estado: 'REPROGRAMADA' } });
+        await tx.appointment.update({
+          where: { id },
+          data: { estado: 'REPROGRAMADA' },
+        });
       } else if (esRecuperacion) {
         // Se consume el plazo: la cita original se queda en su estado real (Cancelada o
         // No asistió, para no falsear los reportes de inasistencias), pero ya no debe
         // volver a ofrecer "Reprogramar" — ni en la UI ni si alguien reintenta el mismo
         // llamado. No se toca `reembolso`: el pago sigue reflejando que se preservó.
-        await tx.appointment.update({ where: { id }, data: { plazoReprogramacionHasta: null } });
+        await tx.appointment.update({
+          where: { id },
+          data: { plazoReprogramacionHasta: null },
+        });
       }
 
       // 2) Creación del nuevo registro: fila nueva con la fecha/hora elegida, en Pendiente.
-      await tx.appointmentSlot.update({ where: { id: newSlot.id }, data: { estado: 'RESERVADO' } });
+      await tx.appointmentSlot.update({
+        where: { id: newSlot.id },
+        data: { estado: 'RESERVADO' },
+      });
       return tx.appointment.create({
         data: {
           patientId: appointment.patientId,
@@ -559,7 +689,10 @@ export class AppointmentsService {
   @Cron(CronExpression.EVERY_HOUR)
   async handleVencimientoPlazoReprogramacion() {
     const vencidas = await this.prisma.appointment.updateMany({
-      where: { reembolso: 'REEMBOLSADO', plazoReprogramacionHasta: { lt: new Date() } },
+      where: {
+        reembolso: 'REEMBOLSADO',
+        plazoReprogramacionHasta: { lt: new Date() },
+      },
       data: { reembolso: 'PERDIDO' },
     });
     if (vencidas.count > 0) {
@@ -574,7 +707,9 @@ export class AppointmentsService {
   // (a diferencia de upsertTriage) — el fin solo se pone cuando se guardan los datos reales.
   async iniciarTriaje(appointmentId: number) {
     await this.findOne(appointmentId);
-    const existing = await this.prisma.triage.findUnique({ where: { appointmentId } });
+    const existing = await this.prisma.triage.findUnique({
+      where: { appointmentId },
+    });
     // Idempotente: si ya se había marcado un inicio (ej. doble clic, o reabrir el modal
     // sin haber terminado), se conserva el primero — no lo empujamos hacia adelante.
     if (existing?.inicioTriajeEn) return existing;
@@ -587,12 +722,16 @@ export class AppointmentsService {
 
   async upsertTriage(appointmentId: number, dto: CreateTriageDto) {
     await this.findOne(appointmentId);
-    const existing = await this.prisma.triage.findUnique({ where: { appointmentId } });
+    const existing = await this.prisma.triage.findUnique({
+      where: { appointmentId },
+    });
     const { inicioTriajeEn: inicioTriajeEnDto, ...datosTriaje } = dto;
     // El inicio queda fijo la primera vez que se marca (o se conserva el que ya había); el
     // fin siempre se pone con la hora del servidor al guardar, para que la duración del
     // triaje no dependa del reloj del navegador.
-    const inicioTriajeEn = inicioTriajeEnDto ? new Date(inicioTriajeEnDto) : (existing?.inicioTriajeEn ?? undefined);
+    const inicioTriajeEn = inicioTriajeEnDto
+      ? new Date(inicioTriajeEnDto)
+      : (existing?.inicioTriajeEn ?? undefined);
     const finTriajeEn = new Date();
     return this.prisma.triage.upsert({
       where: { appointmentId },
