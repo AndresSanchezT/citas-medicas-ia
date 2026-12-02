@@ -30,16 +30,31 @@ function verificarPropiaCita(
   }
 }
 
-// Fecha local (no UTC) del servidor: `new Date().toISOString()` se adelanta al día
-// siguiente apenas cae la noche en un huso horario detrás de UTC (ej. Perú, UTC-5, ya está
-// en el día siguiente en UTC desde las 19:00 hora local) — eso hacía que, pasadas las 7pm,
-// el sistema creyera que "hoy" ya era mañana y rechazara cupos de hoy que en realidad
-// seguían siendo válidos.
-function hoyISOLocal(): string {
-  const hoy = new Date();
-  const mes = String(hoy.getMonth() + 1).padStart(2, '0');
-  const dia = String(hoy.getDate()).padStart(2, '0');
-  return `${hoy.getFullYear()}-${mes}-${dia}`;
+// La clínica opera en hora de Perú (America/Lima, UTC-5 todo el año, sin horario de
+// verano), pero el servidor puede estar corriendo en cualquier huso horario — en un
+// droplet el sistema operativo casi siempre viene en UTC por defecto. `new Date().getHours()`
+// / `getMinutes()` leen el reloj DEL SERVIDOR, no el de Perú: en desarrollo local coincidía
+// por casualidad (el Windows del equipo estaba en hora de Lima), pero en producción no, y
+// eso hacía que a las 2:30pm (hora Perú) el servidor —pensando que eran las 19:30 UTC—
+// rechazara una cita de las 3:00pm como si ya hubiera pasado. Por eso acá se pide la hora
+// explícitamente en el huso de Perú con Intl.DateTimeFormat, que no depende de cómo esté
+// configurado el reloj del sistema operativo.
+function ahoraEnPeru(): { fecha: string; hora: string } {
+  const formateador = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Lima',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  const partes = formateador.formatToParts(new Date());
+  const valor = (tipo: string) => partes.find((p) => p.type === tipo)!.value;
+  return {
+    fecha: `${valor('year')}-${valor('month')}-${valor('day')}`,
+    hora: `${valor('hour')}:${valor('minute')}`,
+  };
 }
 
 // El calendario del frontend ya oculta los cupos de días anteriores a hoy (y los de hoy
@@ -47,14 +62,12 @@ function hoyISOLocal(): string {
 // agendar/reprogramar a un cupo pasado con una lista de cupos desactualizada en caché o
 // llamando a la API directamente.
 function esCupoPasado(fecha: Date, horaInicio: string): boolean {
-  const hoy = hoyISOLocal();
+  const { fecha: hoy, hora: horaActual } = ahoraEnPeru();
   // `fecha` es @db.Date: Prisma la devuelve como medianoche UTC, así que toISOString()
   // recupera el día calendario tal cual se guardó, sin desfase (no tiene componente de hora
   // que se mueva con el huso horario) — el desfase solo aparecía al calcular "hoy".
   const fechaSlot = fecha.toISOString().split('T')[0];
   if (fechaSlot !== hoy) return fechaSlot < hoy;
-  const ahora = new Date();
-  const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
   return horaInicio < horaActual;
 }
 
@@ -311,7 +324,7 @@ export class AppointmentsService {
     }
     // El check-in marca la llegada real del paciente, así que solo tiene sentido el día de
     // la cita — no antes (todavía no llega) ni después (ya se resolvió como no-asistió).
-    const hoy = hoyISOLocal();
+    const { fecha: hoy } = ahoraEnPeru();
     const fechaCita = appointment.fecha.toISOString().split('T')[0];
     if (fechaCita !== hoy) {
       const [anio, mes, dia] = fechaCita.split('-');
@@ -500,10 +513,8 @@ export class AppointmentsService {
     }
     // Solo tiene sentido declarar la inasistencia desde la fecha y hora programadas de la
     // cita en adelante — antes de eso el paciente todavía tiene tiempo de llegar.
-    const ahora = new Date();
-    const hoy = hoyISOLocal();
+    const { fecha: hoy, hora: horaActual } = ahoraEnPeru();
     const fechaCita = appointment.fecha.toISOString().split('T')[0];
-    const horaActual = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
     if (fechaCita !== hoy || horaActual < appointment.horaInicio) {
       const [anio, mes, dia] = fechaCita.split('-');
       throw new BadRequestException(
