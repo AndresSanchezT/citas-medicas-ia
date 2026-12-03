@@ -38,6 +38,24 @@ function dateKeyUTC(d: Date): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 
+// "Hoy" no puede salir de `new Date()` a secas: eso lee el reloj/huso del servidor (UTC en
+// el droplet), que cruza la medianoche 5 horas antes que Perú. Pasadas las 7pm en Perú, el
+// servidor ya "cree" que es el día siguiente y generateSlots/limpiarCuposObsoletos saltaban
+// por completo el día real de hoy en Perú. Se arma un Date a medianoche LOCAL (del servidor)
+// pero con el año/mes/día del calendario de Perú, para que siga combinando bien con
+// addDays/getDay/dateKeyLocal (que asumen medianoche local) usados en el resto del archivo.
+function hoyEnPeru(): Date {
+  const formateador = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Lima',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const partes = formateador.formatToParts(new Date());
+  const valor = (tipo: string) => Number(partes.find((p) => p.type === tipo)!.value);
+  return new Date(valor('year'), valor('month') - 1, valor('day'));
+}
+
 @Injectable()
 export class SchedulesService {
   private readonly logger = new Logger(SchedulesService.name);
@@ -101,8 +119,7 @@ export class SchedulesService {
       where: { doctorId, activo: true },
     });
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = hoyEnPeru();
 
     const futurosDisponibles = await this.prisma.appointmentSlot.findMany({
       where: { doctorId, estado: 'DISPONIBLE', fecha: { gte: today } },
@@ -125,7 +142,7 @@ export class SchedulesService {
 
   // ---------- Generación automática de cupos (HU-05) ----------
 
-  @Cron(CronExpression.EVERY_DAY_AT_1AM)
+  @Cron(CronExpression.EVERY_DAY_AT_1AM, { timeZone: 'America/Lima' })
   async handleNightlySlotGeneration() {
     this.logger.log('Ejecutando generación nocturna de cupos...');
     const created = await this.generateSlots(SLOT_GENERATION_DAYS_AHEAD);
@@ -139,8 +156,7 @@ export class SchedulesService {
     const timeOff = await this.prisma.doctorTimeOff.findMany();
 
     let createdCount = 0;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = hoyEnPeru();
 
     for (let i = 0; i < daysAhead; i++) {
       const fecha = addDays(today, i);
