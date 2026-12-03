@@ -111,6 +111,19 @@ export interface AppointmentCancelledEvent {
   horaInicio: string;
 }
 
+// Se emite cuando el cron cierra solo una consulta EN_CURSO porque ya pasó su hora de fin
+// programada y el médico nunca apretó "Completar" — para avisarle que esa cita quedó
+// cerrada y puede pasar a la siguiente.
+export interface AppointmentAutoCompletedEvent {
+  appointmentId: number;
+  doctorId: number;
+  patientNombre: string;
+  especialidad: string;
+  fecha: Date;
+  horaInicio: string;
+  horaFin: string;
+}
+
 @Injectable()
 export class AppointmentsService {
   private readonly logger = new Logger(AppointmentsService.name);
@@ -709,6 +722,74 @@ export class AppointmentsService {
     if (vencidas.count > 0) {
       this.logger.log(
         `${vencidas.count} cita(s) perdieron el reembolso por no reprogramarse dentro de las 24 horas.`,
+      );
+    }
+  }
+
+  // Si el médico se olvida de apretar "Completar" y ya pasó la hora de fin programada de
+  // una consulta EN_CURSO, el sistema la cierra solo (como fin real usa la hora programada,
+  // ya que no hay forma de saber la hora exacta real) y le avisa — para que no se quede
+  // "atendiendo" en el sistema mientras en la práctica ya debería estar con el siguiente
+  // paciente.
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async completarCitasEnCursoVencidas() {
+    const { fecha: hoy, hora: horaActual } = ahoraEnPeru();
+    const enCurso = await this.prisma.appointment.findMany({
+      where: { estado: 'EN_CURSO' },
+      include: { patient: true, doctor: { include: { specialty: true } } },
+    });
+
+    for (const cita of enCurso) {
+      const fechaCita = cita.fecha.toISOString().split('T')[0];
+      const vencida =
+        fechaCita < hoy || (fechaCita === hoy && cita.horaFin <= horaActual);
+      if (!vencida) continue;
+
+      // appointment.fecha es @db.Date: Prisma la devuelve como medianoche UTC, por eso se
+      // combina con setUTCHours (igual que en complete()/checkAppointmentReminders) en vez
+      // de setHours, que la desfasaría según el huso horario del servidor.
+      const horaAtencionFinReal = new Date(cita.fecha);
+      const [h, m] = cita.horaFin.split(':').map(Number);
+      horaAtencionFinReal.setUTCHours(h, m, 0, 0);
+
+      const tiempoEsperaMinutosReal = Math.max(
+        0,
+        Math.round(
+          (cita.horaAtencionInicioReal!.getTime() -
+            cita.horaLlegadaReal!.getTime()) /
+            60000,
+        ),
+      );
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.appointment.update({
+          where: { id: cita.id },
+          data: { horaAtencionFinReal, estado: 'COMPLETADA' },
+        });
+        await tx.waitTimeHistory.create({
+          data: {
+            appointmentId: cita.id,
+            doctorId: cita.doctorId,
+            diaSemana: cita.fecha.getUTCDay(),
+            franjaHoraria: franjaHorariaFrom(cita.horaInicio),
+            tiempoEsperaMinutosReal,
+            fechaRegistro: cita.fecha,
+          },
+        });
+      });
+
+      this.eventEmitter.emit('appointment.auto_completed', {
+        appointmentId: cita.id,
+        doctorId: cita.doctorId,
+        patientNombre: `${cita.patient.nombres} ${cita.patient.apellidos}`,
+        especialidad: cita.doctor.specialty.nombre,
+        fecha: cita.fecha,
+        horaInicio: cita.horaInicio,
+        horaFin: cita.horaFin,
+      } satisfies AppointmentAutoCompletedEvent);
+
+      this.logger.log(
+        `Cita ${cita.id} completada automáticamente (venció su horario) y se notificó al médico ${cita.doctorId}.`,
       );
     }
   }

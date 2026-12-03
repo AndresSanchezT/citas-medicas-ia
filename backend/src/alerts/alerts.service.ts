@@ -9,6 +9,7 @@ import type {
   AppointmentSlotFreedEvent,
   AppointmentNoShowEvent,
   AppointmentCancelledEvent,
+  AppointmentAutoCompletedEvent,
 } from '../appointments/appointments.service';
 
 const UMBRAL_INASISTENCIAS_FRECUENTES = 3;
@@ -222,6 +223,22 @@ export class AlertsService {
       destinatarioId: payload.patientId,
       referenciaEntidadId: payload.appointmentId,
       mensaje: `${payload.patientNombre} canceló su cita de ${payload.especialidad} con ${payload.doctorNombre}, el ${fecha} a las ${payload.horaInicio}.`,
+    });
+  }
+
+  // Se emite cuando el cron de AppointmentsService cierra solo una consulta EN_CURSO que
+  // ya pasó su hora de fin y el médico nunca apretó "Completar" — le avisa directamente a
+  // él (destinatarioTipo MEDICO), ya que es quien necesita saber que esa cita quedó
+  // cerrada y puede pasar a su siguiente paciente.
+  @OnEvent('appointment.auto_completed')
+  async handleAppointmentAutoCompleted(payload: AppointmentAutoCompletedEvent) {
+    const fecha = payload.fecha.toISOString().split('T')[0];
+    await this.crearAlerta({
+      tipo: 'CITA_COMPLETADA_AUTOMATICA',
+      destinatarioTipo: 'MEDICO',
+      destinatarioId: payload.doctorId,
+      referenciaEntidadId: payload.appointmentId,
+      mensaje: `La cita de ${fecha} ${payload.horaInicio}-${payload.horaFin} (${payload.especialidad}) con ${payload.patientNombre} se completó automáticamente porque ya pasó su horario. Ya puedes atender a tu siguiente paciente.`,
     });
   }
 

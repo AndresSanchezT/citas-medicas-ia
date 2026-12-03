@@ -8,8 +8,15 @@ import { ResultadoPoliticaModal } from '../components/ResultadoPoliticaModal';
 import { useAppointmentMutations } from '../hooks/useAppointmentMutations';
 import * as ui from '../components/ui';
 
+// Fecha local (no UTC): `new Date().toISOString()` se adelanta al día siguiente apenas cae
+// la noche en un huso horario detrás de UTC (ej. Perú, UTC-5, ya está en el día siguiente
+// en UTC desde las 19:00 hora local) — eso hacía que, pasadas las 7pm, "Mi agenda" se
+// viera vacía porque buscaba las citas de "mañana" en vez de las de hoy.
 function todayISO(): string {
-  return new Date().toISOString().split('T')[0];
+  const hoy = new Date();
+  const mes = String(hoy.getMonth() + 1).padStart(2, '0');
+  const dia = String(hoy.getDate()).padStart(2, '0');
+  return `${hoy.getFullYear()}-${mes}-${dia}`;
 }
 
 export function MyAgendaPage() {

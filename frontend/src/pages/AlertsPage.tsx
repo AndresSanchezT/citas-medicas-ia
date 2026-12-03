@@ -11,6 +11,7 @@ const TIPO_LABEL: Record<string, string> = {
   SLOT_LIBRE_DISPONIBLE: 'Cupo disponible',
   CITA_CANCELADA: 'Cita cancelada',
   CITA_NO_ASISTIO: 'Inasistencia a cita',
+  CITA_COMPLETADA_AUTOMATICA: 'Consulta completada automáticamente',
 };
 
 export function AlertsPage() {
