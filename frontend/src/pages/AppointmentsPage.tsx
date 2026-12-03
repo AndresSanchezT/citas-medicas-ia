@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { createAppointment, fetchAppointmentEstadoCounts, fetchAppointments, type Appointment } from '../api/appointments';
-import { fetchPatients } from '../api/patients';
 import { fetchDoctors } from '../api/doctors';
 import { fetchSpecialties } from '../api/specialties';
 import { fetchSlots } from '../api/schedules';
 import { AlertaModal } from '../components/AlertaModal';
 import { Modal } from '../components/Modal';
+import { PatientCombobox } from '../components/PatientCombobox';
 import { TriageModal } from '../components/TriageModal';
 import { ReagendarModal } from '../components/ReagendarModal';
 import { ResultadoPoliticaModal } from '../components/ResultadoPoliticaModal';
@@ -87,7 +87,6 @@ export function AppointmentsPage() {
     };
   }
 
-  const { data: patients = [] } = useQuery({ queryKey: ['patients', ''], queryFn: () => fetchPatients(), select: (r) => r.data });
   const { data: doctors = [] } = useQuery({ queryKey: ['doctors'], queryFn: () => fetchDoctors(), select: (r) => r.data });
   const { data: specialties = [] } = useQuery({ queryKey: ['specialties'], queryFn: fetchSpecialties });
   const { data: availableSlots = [] } = useQuery({
@@ -299,12 +298,8 @@ export function AppointmentsPage() {
             monto: values.pagado && values.monto ? Number(values.monto) : undefined,
           }))}>
             <label>Paciente</label>
-            <select {...register('patientId', { required: true })} style={ui.input} defaultValue="">
-              <option value="" disabled>Seleccionar...</option>
-              {patients.map((p) => (
-                <option key={p.id} value={p.id}>{p.nombres} {p.apellidos}</option>
-              ))}
-            </select>
+            <input type="hidden" {...register('patientId', { required: true })} />
+            <PatientCombobox onChange={(id) => setValue('patientId', id, { shouldValidate: true })} />
 
             <label>Especialidad</label>
             <select
