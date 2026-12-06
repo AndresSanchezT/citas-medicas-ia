@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { NotificationBell } from './NotificationBell';
@@ -70,6 +70,48 @@ const ROLE_LABEL: Record<Usuario['rol'], string> = {
   RECEPCIONISTA: 'Recepcionista',
 };
 
+// Se formatea siempre con el huso horario de Perú explícito (no el del dispositivo): el
+// reloj del encabezado debe mostrar la hora real de la clínica sin importar cómo esté
+// configurado el sistema operativo del equipo donde se abra (mismo criterio que ya se usa
+// en el backend para evitar el desfase servidor/Perú).
+const FORMATO_FECHA = new Intl.DateTimeFormat('es-PE', {
+  timeZone: 'America/Lima',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+const FORMATO_HORA = new Intl.DateTimeFormat('es-PE', {
+  timeZone: 'America/Lima',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: true,
+});
+
+function capitalizarPrimeraLetra(texto: string): string {
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+function RelojEncabezado() {
+  const [ahora, setAhora] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setAhora(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)' }}>
+      <Icon><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></Icon>
+      <span style={{ fontSize: 13.5 }}>
+        <span>{capitalizarPrimeraLetra(FORMATO_FECHA.format(ahora))}</span>
+        <span style={{ margin: '0 6px', color: 'var(--border-strong)' }}>·</span>
+        <strong style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{FORMATO_HORA.format(ahora)}</strong>
+      </span>
+    </div>
+  );
+}
+
 export function Layout() {
   const { usuario, logout } = useAuth();
 
@@ -125,7 +167,7 @@ export function Layout() {
         <header
           style={{
             display: 'flex',
-            justifyContent: 'flex-end',
+            justifyContent: 'space-between',
             alignItems: 'center',
             padding: '0.75rem 1.75rem',
             borderBottom: '1px solid var(--border)',
@@ -133,6 +175,30 @@ export function Layout() {
             gap: '0.9rem',
           }}
         >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, minWidth: 0 }}>
+            {usuario?.rol === 'MEDICO' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <span style={{ fontSize: 14, color: 'var(--text)', whiteSpace: 'nowrap' }}>
+                  Bienvenido, <strong style={{ fontWeight: 600 }}>{usuario.nombre}</strong>
+                </span>
+                {usuario.especialidad && (
+                  <span
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 5,
+                      color: 'var(--color-primary-dark)', background: 'var(--color-primary-tint)',
+                      borderRadius: 999, padding: '3px 11px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {icons.especialidades}
+                    {usuario.especialidad}
+                  </span>
+                )}
+                <span style={{ color: 'var(--border-strong)' }}>|</span>
+              </div>
+            )}
+            <RelojEncabezado />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}>
           <NotificationBell />
           <div style={{
             width: 32, height: 32, borderRadius: '50%', background: 'var(--color-primary-tint)',
@@ -154,6 +220,7 @@ export function Layout() {
           >
             Cerrar sesión
           </button>
+          </div>
         </header>
         <main style={{ padding: '1.75rem', flex: 1, background: 'var(--page-bg)', minWidth: 0 }}>
           <Outlet />
