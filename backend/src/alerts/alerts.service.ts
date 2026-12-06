@@ -105,6 +105,24 @@ export class AlertsService {
     return this.prisma.alert.update({ where: { id }, data: { estado: 'LEIDA' } });
   }
 
+  // Marca varias alertas de una sola vez (checkboxes en la interfaz) en vez de una por una.
+  // Un médico solo puede marcar las suyas, igual que markAsRead: en vez de rechazar todo el
+  // lote si se cuela un id ajeno, el `where` las excluye en silencio — así una selección
+  // mixta (por ejemplo, con "seleccionar todas") sí marca las que sí le corresponden.
+  async markManyAsRead(ids: number[], user: AuthenticatedUser) {
+    if (ids.length === 0) return { actualizadas: 0 };
+    const esMedico = user.rol === Role.MEDICO;
+    const { count } = await this.prisma.alert.updateMany({
+      where: {
+        id: { in: ids },
+        estado: 'PENDIENTE',
+        ...(esMedico ? { destinatarioTipo: 'MEDICO', destinatarioId: user.doctorId ?? -1 } : {}),
+      },
+      data: { estado: 'LEIDA' },
+    });
+    return { actualizadas: count };
+  }
+
   private crearAlerta(data: {
     tipo: string;
     destinatarioTipo: string;

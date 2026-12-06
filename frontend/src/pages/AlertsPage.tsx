@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchAlerts, fetchAlertsResumen, markAlertAsRead } from '../api/alerts';
+import { fetchAlerts, fetchAlertsResumen, markAlertAsRead, markManyAlertsAsRead } from '../api/alerts';
 import * as ui from '../components/ui';
 
 const TIPO_LABEL: Record<string, string> = {
@@ -19,6 +19,10 @@ export function AlertsPage() {
   const [estado, setEstado] = useState('');
   const [fechaDesde, setFechaDesde] = useState('');
   const [fechaHasta, setFechaHasta] = useState('');
+  // Solo tiene sentido seleccionar alertas Pendientes (las Leídas no tienen nada que marcar);
+  // se limpia la selección cada vez que cambian los filtros o se completa un marcado, para no
+  // arrastrar ids que ya no están en la vista actual.
+  const [seleccionadas, setSeleccionadas] = useState<Set<number>>(new Set());
 
   const filtros = { estado: estado || undefined, fechaDesde: fechaDesde || undefined, fechaHasta: fechaHasta || undefined };
 
@@ -32,13 +36,39 @@ export function AlertsPage() {
     queryFn: () => fetchAlertsResumen({ fechaDesde: fechaDesde || undefined, fechaHasta: fechaHasta || undefined }),
   });
 
+  const invalidar = () => {
+    queryClient.invalidateQueries({ queryKey: ['alerts'] });
+    queryClient.invalidateQueries({ queryKey: ['alerts-resumen'] });
+  };
+
   const markReadMutation = useMutation({
     mutationFn: markAlertAsRead,
+    onSuccess: invalidar,
+  });
+
+  const markManyMutation = useMutation({
+    mutationFn: markManyAlertsAsRead,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['alerts'] });
-      queryClient.invalidateQueries({ queryKey: ['alerts-resumen'] });
+      setSeleccionadas(new Set());
+      invalidar();
     },
   });
+
+  const pendientesEnVista = alerts.filter((a) => a.estado === 'PENDIENTE');
+  const todasSeleccionadas = pendientesEnVista.length > 0 && pendientesEnVista.every((a) => seleccionadas.has(a.id));
+
+  function alternarSeleccion(id: number) {
+    setSeleccionadas((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function alternarSeleccionarTodas() {
+    setSeleccionadas(todasSeleccionadas ? new Set() : new Set(pendientesEnVista.map((a) => a.id)));
+  }
 
   return (
     <div>
@@ -93,10 +123,27 @@ export function AlertsPage() {
         </div>
       )}
 
+      {pendientesEnVista.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+          <button
+            style={ui.primaryButton}
+            disabled={seleccionadas.size === 0 || markManyMutation.isPending}
+            onClick={() => markManyMutation.mutate(Array.from(seleccionadas))}
+          >
+            Marcar seleccionadas como leídas{seleccionadas.size > 0 ? ` (${seleccionadas.size})` : ''}
+          </button>
+        </div>
+      )}
+
       <div style={ui.card}>
         <table style={ui.table}>
           <thead>
             <tr>
+              <th style={ui.th}>
+                {pendientesEnVista.length > 0 && (
+                  <input type="checkbox" checked={todasSeleccionadas} onChange={alternarSeleccionarTodas} style={{ marginBottom: 0 }} />
+                )}
+              </th>
               <th style={ui.th}>Tipo</th>
               <th style={ui.th}>Mensaje</th>
               <th style={ui.th}>Fecha</th>
@@ -105,12 +152,22 @@ export function AlertsPage() {
             </tr>
           </thead>
           <tbody>
-            {isLoading && <tr><td style={ui.td} colSpan={5}>Cargando...</td></tr>}
+            {isLoading && <tr><td style={ui.td} colSpan={6}>Cargando...</td></tr>}
             {!isLoading && alerts.length === 0 && (
-              <tr><td style={ui.td} colSpan={5}>Sin alertas.</td></tr>
+              <tr><td style={ui.td} colSpan={6}>Sin alertas.</td></tr>
             )}
             {alerts.map((a) => (
               <tr key={a.id}>
+                <td style={ui.td}>
+                  {a.estado === 'PENDIENTE' && (
+                    <input
+                      type="checkbox"
+                      checked={seleccionadas.has(a.id)}
+                      onChange={() => alternarSeleccion(a.id)}
+                      style={{ marginBottom: 0 }}
+                    />
+                  )}
+                </td>
                 <td style={ui.td}>{TIPO_LABEL[a.tipo] ?? a.tipo}</td>
                 <td style={ui.td}>{a.mensaje}</td>
                 <td style={ui.td}>{new Date(a.fechaGeneracion).toLocaleString()}</td>

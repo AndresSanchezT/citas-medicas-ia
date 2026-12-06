@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseIntPipe, Patch, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Query, UseGuards } from '@nestjs/common';
 import { Role } from '../../generated/prisma/enums';
 import { CurrentUser, type AuthenticatedUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -53,5 +53,11 @@ export class AlertsController {
   @Roles(Role.ADMIN, Role.RECEPCIONISTA, Role.MEDICO)
   markAsRead(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser) {
     return this.alertsService.markAsRead(id, user);
+  }
+
+  @Patch('read-many')
+  @Roles(Role.ADMIN, Role.RECEPCIONISTA, Role.MEDICO)
+  markManyAsRead(@Body('ids') ids: number[], @CurrentUser() user: AuthenticatedUser) {
+    return this.alertsService.markManyAsRead(ids ?? [], user);
   }
 }

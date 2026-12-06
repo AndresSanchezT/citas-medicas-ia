@@ -22,6 +22,11 @@ export async function markAlertAsRead(id: number): Promise<Alert> {
   return data;
 }
 
+export async function markManyAlertsAsRead(ids: number[]): Promise<{ actualizadas: number }> {
+  const { data } = await apiClient.patch<{ actualizadas: number }>('/alerts/read-many', { ids });
+  return data;
+}
+
 export interface AlertsResumen {
   total: number;
   pendientes: number;
