@@ -45,17 +45,28 @@ export class PatientsService {
     });
   }
 
-  async findAll(search?: string, page?: number, pageSize?: number) {
-    const where = search
-      ? {
-          activo: true,
-          OR: [
-            { nombres: { contains: search } },
-            { apellidos: { contains: search } },
-            { documentoIdentidad: { contains: search } },
-          ],
-        }
-      : { activo: true };
+  // Un médico solo debe ver en "Pacientes" a quienes ya atendió (tiene al menos una cita
+  // con él) o que son candidatos razonables para su especialidad (tienen alguna cita, con
+  // cualquier médico, de esa misma especialidad) — no la base completa de pacientes de la
+  // clínica, que sí le corresponde a admin/recepción.
+  async findAll(search?: string, page?: number, pageSize?: number, doctorId?: number) {
+    const filtroPorMedico = doctorId
+      ? await this.construirFiltroPorMedico(doctorId)
+      : undefined;
+
+    const where = {
+      activo: true,
+      ...(filtroPorMedico ? { appointments: { some: filtroPorMedico } } : {}),
+      ...(search
+        ? {
+            OR: [
+              { nombres: { contains: search } },
+              { apellidos: { contains: search } },
+              { documentoIdentidad: { contains: search } },
+            ],
+          }
+        : {}),
+    };
 
     // pageSize por defecto alto: los combos de selección (Nueva cita, Lista de espera) que
     // no paginan siguen trayendo todo en una sola página, igual que en appointments.service.ts.
@@ -68,6 +79,12 @@ export class PatientsService {
     ]);
 
     return { data, total, page: p, pageSize: ps };
+  }
+
+  private async construirFiltroPorMedico(doctorId: number) {
+    const doctor = await this.prisma.doctor.findUnique({ where: { id: doctorId } });
+    if (!doctor) return { doctorId };
+    return { OR: [{ doctorId }, { doctor: { specialtyId: doctor.specialtyId } }] };
   }
 
   async findOne(id: number) {
