@@ -17,6 +17,14 @@ function franjaHorariaFrom(horaInicio: string): string {
 
 const DIAS_SEMANA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
+// Antes de existir el auto-completado de citas EN_CURSO vencidas, algunas consultas se
+// completaban mucho después de iniciadas (el médico se olvidaba de apretar "Completar"),
+// dejando una duración real enorme que no refleja el tiempo de atención real. Como los
+// cupos duran como máximo 30 minutos, cualquier duración más allá de este tope (3x el cupo
+// más largo) se descarta del promedio por ser casi con certeza ese artefacto, no una
+// consulta real de esa duración.
+const DURACION_CONSULTA_MAXIMA_RAZONABLE_MIN = 90;
+
 @Injectable()
 export class ReportsService {
   private readonly logger = new Logger(ReportsService.name);
@@ -401,7 +409,7 @@ export class ReportsService {
     const porEspecialidad = new Map<string, { suma: number; conteo: number }>();
     for (const cita of citas) {
       const minutos = (cita.horaAtencionFinReal!.getTime() - cita.horaAtencionInicioReal!.getTime()) / 60000;
-      if (minutos < 0) continue;
+      if (minutos < 0 || minutos > DURACION_CONSULTA_MAXIMA_RAZONABLE_MIN) continue;
       const especialidad = cita.doctor.specialty.nombre;
       if (!porEspecialidad.has(especialidad)) porEspecialidad.set(especialidad, { suma: 0, conteo: 0 });
       const bucket = porEspecialidad.get(especialidad)!;
