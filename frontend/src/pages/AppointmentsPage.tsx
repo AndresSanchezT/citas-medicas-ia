@@ -231,15 +231,16 @@ export function AppointmentsPage() {
               <th style={ui.th}>Fecha</th>
               <th style={ui.th}>Hora</th>
               <th style={ui.th}>Estado</th>
+              <th style={ui.th}>Pago</th>
               <th style={ui.th}>Acciones</th>
             </tr>
           </thead>
           <tbody>
             {isLoading && (
-              <tr><td style={ui.td} colSpan={7}>Cargando...</td></tr>
+              <tr><td style={ui.td} colSpan={8}>Cargando...</td></tr>
             )}
             {!isLoading && appointments.length === 0 && (
-              <tr><td style={ui.td} colSpan={7}>Sin citas registradas.</td></tr>
+              <tr><td style={ui.td} colSpan={8}>Sin citas registradas.</td></tr>
             )}
             {appointments.map((a) => (
               <tr key={a.id}>
@@ -249,6 +250,11 @@ export function AppointmentsPage() {
                 <td style={ui.td}>{a.fecha.split('T')[0]}</td>
                 <td style={ui.td}>{a.horaInicio}</td>
                 <td style={ui.td}><span style={ui.badgeColor(a.estado)}>{ESTADO_LABEL[a.estado]}</span></td>
+                <td style={ui.td}>
+                  <span style={ui.badgeColor(a.pagado ? 'PAGADO' : 'DEBE')}>
+                    {a.pagado ? `Pagado${a.monto ? ` S/ ${a.monto}` : ''}` : 'Debe'}
+                  </span>
+                </td>
                 <td style={ui.td}>
                   <AppointmentActions
                     appointment={a}

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Appointment } from '../api/appointments';
 import type { Usuario } from '../api/auth';
 import { ConfirmarFallaModal } from './ConfirmarFallaModal';
+import { ConfirmarPagoCheckInModal } from './ConfirmarPagoCheckInModal';
 import { EditarPagoModal } from './EditarPagoModal';
 import { TimePickerModal } from './TimePickerModal';
 import * as ui from './ui';
@@ -69,6 +70,7 @@ interface AppointmentActionsProps {
   onComplete: (id: number, hora?: string) => void;
   onCancel: (id: number) => void;
   onNoShow: (id: number) => void;
+  onConfirmarPagoYCheckIn: (id: number, monto?: number) => void;
   onTriage?: (appointment: Appointment) => void;
   onReschedule?: (appointment: Appointment) => void;
 }
@@ -82,6 +84,7 @@ export function AppointmentActions({
   onComplete,
   onCancel,
   onNoShow,
+  onConfirmarPagoYCheckIn,
   onTriage,
   onReschedule,
 }: AppointmentActionsProps) {
@@ -99,6 +102,10 @@ export function AppointmentActions({
   // Corrige citas que se guardaron sin marcar el pago por error — disponible mientras la
   // cita siga "viva" (no cancelada/no-asistida/reprogramada, ver actualizarPago en el backend).
   const [editandoPago, setEditandoPago] = useState(false);
+  // El check-in de una cita sin pago registrado no debe pasar en silencio: se detiene acá
+  // a confirmar si ya pagó (se registra el pago y recién entonces se hace el check-in) o si
+  // hay que cancelar la cita (misma política que el botón "Cancelar").
+  const [pagoPendienteCheckIn, setPagoPendienteCheckIn] = useState(false);
 
   const confirmacionModal = confirmacionPendiente && (
     <ConfirmarFallaModal
@@ -118,6 +125,27 @@ export function AppointmentActions({
     <EditarPagoModal appointment={appointment} onClose={() => setEditandoPago(false)} />
   );
 
+  const pagoCheckInModal = pagoPendienteCheckIn && (
+    <ConfirmarPagoCheckInModal
+      appointment={appointment}
+      busy={busy}
+      onClose={() => setPagoPendienteCheckIn(false)}
+      onConfirmarPago={() => {
+        onConfirmarPagoYCheckIn(appointment.id, appointment.doctor.specialty?.precioConsulta ?? undefined);
+        setPagoPendienteCheckIn(false);
+      }}
+      onCancelarCita={() => {
+        setPagoPendienteCheckIn(false);
+        setConfirmacionPendiente('cancelar');
+      }}
+    />
+  );
+
+  const handleCheckIn = () => {
+    if (!appointment.pagado) setPagoPendienteCheckIn(true);
+    else onCheckIn(appointment.id);
+  };
+
   const btn = (label: string, onClick: () => void, color?: string) => (
     <button
       disabled={busy}
@@ -134,7 +162,7 @@ export function AppointmentActions({
     }
     return (
       <>
-        {puedeRecepcionar && btn('Check-in', () => onCheckIn(appointment.id))}
+        {puedeRecepcionar && btn('Check-in', handleCheckIn)}
         {puedeRecepcionar && onReschedule && btn('Derivar', () => onReschedule(appointment), 'var(--color-primary)')}
         {puedeCancelarONoShow && puedeMarcarNoAsistio(appointment) &&
           btn('No-asistió', () => setConfirmacionPendiente('no-asistio'), 'var(--color-critical)')}
@@ -142,6 +170,7 @@ export function AppointmentActions({
         {puedeRecepcionar && btn('Editar pago', () => setEditandoPago(true), 'var(--color-neutral)')}
         {confirmacionModal}
         {editarPagoModal}
+        {pagoCheckInModal}
       </>
     );
   }

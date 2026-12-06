@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { cancelAppointment, checkIn, completeAppointment, markNoShow, startConsultation, type Appointment } from '../api/appointments';
+import { cancelAppointment, checkIn, completeAppointment, markNoShow, startConsultation, updatePago, type Appointment } from '../api/appointments';
 
 function mensajeDeError(error: unknown, fallback: string): string {
   if (isAxiosError(error) && typeof error.response?.data?.message === 'string') {
@@ -43,6 +43,17 @@ export function useAppointmentMutations(invalidateKey: QueryKey) {
     onSuccess: invalidate,
   });
   const cancelMutation = useMutation({ mutationFn: cancelAppointment, onSuccess: invalidate });
+  // Se usa cuando el check-in se intenta sobre una cita sin pago registrado y recepción
+  // confirma que el paciente sí pagó (ver ConfirmarPagoCheckInModal): registra el pago y
+  // recién ahí hace el check-in, en vez de dejarlo pasar sin cobrar.
+  const confirmarPagoYCheckInMutation = useMutation({
+    mutationFn: async (vars: { id: number; monto?: number }) => {
+      await updatePago(vars.id, { pagado: true, monto: vars.monto });
+      return checkIn(vars.id);
+    },
+    onSuccess: invalidate,
+    onError: (error) => setAccionError(mensajeDeError(error, 'No se pudo registrar el pago y hacer el check-in.')),
+  });
   const noShowMutation = useMutation({
     mutationFn: markNoShow,
     onSuccess: (appointment) => {
@@ -57,7 +68,8 @@ export function useAppointmentMutations(invalidateKey: QueryKey) {
     startMutation.isPending ||
     completeMutation.isPending ||
     cancelMutation.isPending ||
-    noShowMutation.isPending;
+    noShowMutation.isPending ||
+    confirmarPagoYCheckInMutation.isPending;
 
   return {
     busy,
@@ -66,6 +78,7 @@ export function useAppointmentMutations(invalidateKey: QueryKey) {
     onComplete: (id: number, hora?: string) => completeMutation.mutate({ id, hora }),
     onCancel: (id: number) => cancelMutation.mutate(id),
     onNoShow: (id: number) => noShowMutation.mutate(id),
+    onConfirmarPagoYCheckIn: (id: number, monto?: number) => confirmarPagoYCheckInMutation.mutate({ id, monto }),
     resultadoPolitica,
     limpiarResultadoPolitica: () => setResultadoPolitica(null),
     accionError,

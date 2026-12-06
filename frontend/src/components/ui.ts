@@ -92,6 +92,9 @@ const STATUS_MAP: Record<string, keyof typeof STATUS_TONES> = {
   CANCELADA: 'neutral',
   NO_ASISTIO: 'critical',
   REPROGRAMADA: 'info',
+  // Pago de la cita
+  PAGADO: 'good',
+  DEBE: 'warning',
   // Lista de espera
   ESPERANDO: 'warning',
   NOTIFICADO: 'info',
