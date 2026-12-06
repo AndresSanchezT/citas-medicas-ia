@@ -52,8 +52,8 @@ type Tab = SeccionReporte;
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'general', label: 'General' },
-  { id: 'finanzas', label: 'Finanzas' },
   { id: 'tiempos', label: 'Tiempos' },
+  { id: 'finanzas', label: 'Finanzas' },
   { id: 'demanda', label: 'Demanda' },
 ];
 
